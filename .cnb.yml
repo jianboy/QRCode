@@ -1,0 +1,40 @@
+.fail-stages: &fail-stages
+  - name: 钉钉失败通知
+    image: tencentcom/dingtalk-bot-msg:latest
+    settings:
+      c_type: markdown
+      webhook: $DINGTALK_WEBHOOK
+      secret: $DINGTALK_SECRET
+      content: |
+        #### 🚨 构建失败(git.yoqi.me)
+        - 仓库: $CNB_REPO_SLUG
+        - 分支: $CNB_BRANCH
+        - 失败阶段: $CNB_BUILD_FAILED_STAGE_NAME
+        - 失败原因: $CNB_BUILD_FAILED_MSG
+        - [查看构建日志]($CNB_BUILD_WEB_URL)
+
+.build-android: &build-android
+  runner:
+    cpus: 2
+  docker:
+    image: ghcr.io/cirruslabs/android-sdk:35
+    volumes:
+      - /root/.gradle:copy-on-write
+  imports:
+    - https://cnb.cool/siftcc/secrets/-/blob/main/push.yml
+  stages:
+    - name: Gradle 构建 Android
+      script: |
+        chmod +x gradlew && ./gradlew assembleDebug
+
+  failStages: *fail-stages
+
+master:
+  push:
+    - *build-android
+  web_trigger:
+    - *build-android
+
+v*:
+  tag_push:
+    - *build-android
