@@ -108,7 +108,12 @@ public final class CaptureActivity extends AppCompatActivity implements SurfaceH
             insetsController.setAppearanceLightStatusBars(false);
             insetsController.setAppearanceLightNavigationBars(false);
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            window.setAttributes(lp);
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WindowManager.LayoutParams lp = window.getAttributes();
             lp.layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -152,29 +157,35 @@ public final class CaptureActivity extends AppCompatActivity implements SurfaceH
         final int bottomMargin = noticeView != null && noticeView.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams
                 ? ((android.view.ViewGroup.MarginLayoutParams) noticeView.getLayoutParams()).bottomMargin
                 : 0;
+        final int fallbackStatusBarHeight = getStatusBarHeightFallback();
 
-        ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
-            Insets insets = windowInsets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+        // 预先使用系统状态栏高度兜底，防止部分挖孔屏机型首次布局或 Insets 未及时分发时遮挡顶部按钮
+        if (topControls != null && fallbackStatusBarHeight > 0) {
+            topControls.setPadding(
+                    topPadLeft,
+                    topPad + fallbackStatusBarHeight,
+                    topPadRight,
+                    topPadBottom
             );
-            int topInset = insets.top > 0 ? insets.top : getStatusBarHeightFallback();
-            if (topControls != null) {
-                topControls.setPadding(
-                        topPadLeft + insets.left,
-                        topPad + topInset,
-                        topPadRight + insets.right,
-                        topPadBottom
+        }
+
+        final Runnable applyRootInsets = () -> {
+            WindowInsetsCompat rootInsets = ViewCompat.getRootWindowInsets(root);
+            if (rootInsets != null) {
+                applyInsetsToControls(
+                        rootInsets, topControls, noticeView,
+                        topPadLeft, topPad, topPadRight, topPadBottom,
+                        bottomMargin, fallbackStatusBarHeight
                 );
             }
-            if (noticeView != null && noticeView.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
-                android.view.ViewGroup.MarginLayoutParams lp =
-                        (android.view.ViewGroup.MarginLayoutParams) noticeView.getLayoutParams();
-                int targetMargin = bottomMargin + insets.bottom;
-                if (lp.bottomMargin != targetMargin) {
-                    lp.bottomMargin = targetMargin;
-                    noticeView.setLayoutParams(lp);
-                }
-            }
+        };
+
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
+            applyInsetsToControls(
+                    windowInsets, topControls, noticeView,
+                    topPadLeft, topPad, topPadRight, topPadBottom,
+                    bottomMargin, fallbackStatusBarHeight
+            );
             return windowInsets;
         });
 
@@ -182,13 +193,54 @@ public final class CaptureActivity extends AppCompatActivity implements SurfaceH
             @Override
             public void onViewAttachedToWindow(@NonNull View v) {
                 ViewCompat.requestApplyInsets(v);
+                applyRootInsets.run();
             }
 
             @Override
             public void onViewDetachedFromWindow(@NonNull View v) {
             }
         });
-        root.post(() -> ViewCompat.requestApplyInsets(root));
+        root.post(() -> {
+            ViewCompat.requestApplyInsets(root);
+            applyRootInsets.run();
+        });
+    }
+
+    private void applyInsetsToControls(
+            WindowInsetsCompat windowInsets,
+            View topControls,
+            View noticeView,
+            int topPadLeft,
+            int topPad,
+            int topPadRight,
+            int topPadBottom,
+            int bottomMargin,
+            int fallbackStatusBarHeight
+    ) {
+        Insets insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+        );
+        int topInset = Math.max(insets.top, fallbackStatusBarHeight);
+        if (topControls != null) {
+            int targetLeft = topPadLeft + insets.left;
+            int targetTop = topPad + topInset;
+            int targetRight = topPadRight + insets.right;
+            if (topControls.getPaddingLeft() != targetLeft
+                    || topControls.getPaddingTop() != targetTop
+                    || topControls.getPaddingRight() != targetRight
+                    || topControls.getPaddingBottom() != topPadBottom) {
+                topControls.setPadding(targetLeft, targetTop, targetRight, topPadBottom);
+            }
+        }
+        if (noticeView != null && noticeView.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
+            android.view.ViewGroup.MarginLayoutParams lp =
+                    (android.view.ViewGroup.MarginLayoutParams) noticeView.getLayoutParams();
+            int targetMargin = bottomMargin + insets.bottom;
+            if (lp.bottomMargin != targetMargin) {
+                lp.bottomMargin = targetMargin;
+                noticeView.setLayoutParams(lp);
+            }
+        }
     }
 
     private int getStatusBarHeightFallback() {
