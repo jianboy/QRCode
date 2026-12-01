@@ -118,7 +118,7 @@ final class DecodeHandler extends Handler
             {
                 Message message = Message.obtain (handler, R.id.decode_succeeded, rawResult);
                 Bundle bundle = new Bundle ();
-                Bitmap grayscaleBitmap = toBitmap (source, source.renderCroppedGreyscaleBitmap ());
+                Bitmap grayscaleBitmap = toBitmap (source, source.renderThumbnail ());
                 bundle.putParcelable (DecodeThread.BARCODE_BITMAP, grayscaleBitmap);
                 message.setData (bundle);
                 message.sendToTarget ();
@@ -133,9 +133,9 @@ final class DecodeHandler extends Handler
         }
     }
 
-    private static Bitmap toBitmap(LuminanceSource source,int[] pixels){
-        int width = source.getWidth ();
-        int height = source.getHeight ();
+    private static Bitmap toBitmap(PlanarYUVLuminanceSource source, int[] pixels){
+        int width = source.getThumbnailWidth ();
+        int height = source.getThumbnailHeight ();
         Bitmap bitmap = Bitmap.createBitmap (width, height, Bitmap.Config.ARGB_8888);
         bitmap.setPixels (pixels, 0, width, 0, 0, width, height);
         return bitmap;
