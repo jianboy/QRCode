@@ -145,6 +145,7 @@ public final class CaptureActivity extends AppCompatActivity implements SurfaceH
 
     private void applySystemBarInsets() {
         View root = findViewById(R.id.capture_root);
+        View statusBarSpacer = findViewById(R.id.status_bar_spacer);
         View topControls = findViewById(R.id.top_controls);
         View noticeView = findViewById(R.id.barcode_notice);
         if (root == null) {
@@ -157,34 +158,27 @@ public final class CaptureActivity extends AppCompatActivity implements SurfaceH
         final int bottomMargin = noticeView != null && noticeView.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams
                 ? ((android.view.ViewGroup.MarginLayoutParams) noticeView.getLayoutParams()).bottomMargin
                 : 0;
-        final int fallbackStatusBarHeight = getStatusBarHeightFallback();
+        final int initialTopInset = Math.max(getWindowMetricsTopInset(), getStatusBarHeightFallback());
 
-        // 预先使用系统状态栏高度兜底，防止部分挖孔屏机型首次布局或 Insets 未及时分发时遮挡顶部按钮
-        if (topControls != null && fallbackStatusBarHeight > 0) {
-            topControls.setPadding(
-                    topPadLeft,
-                    topPad + fallbackStatusBarHeight,
-                    topPadRight,
-                    topPadBottom
-            );
-        }
+        // 预先设置顶部占位高度，确保挖孔屏/状态栏不会遮挡下方按钮
+        updateTopSpacerHeight(statusBarSpacer, initialTopInset);
 
         final Runnable applyRootInsets = () -> {
             WindowInsetsCompat rootInsets = ViewCompat.getRootWindowInsets(root);
             if (rootInsets != null) {
                 applyInsetsToControls(
-                        rootInsets, topControls, noticeView,
+                        rootInsets, statusBarSpacer, topControls, noticeView,
                         topPadLeft, topPad, topPadRight, topPadBottom,
-                        bottomMargin, fallbackStatusBarHeight
+                        bottomMargin, initialTopInset
                 );
             }
         };
 
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
             applyInsetsToControls(
-                    windowInsets, topControls, noticeView,
+                    windowInsets, statusBarSpacer, topControls, noticeView,
                     topPadLeft, topPad, topPadRight, topPadBottom,
-                    bottomMargin, fallbackStatusBarHeight
+                    bottomMargin, initialTopInset
             );
             return windowInsets;
         });
@@ -208,6 +202,7 @@ public final class CaptureActivity extends AppCompatActivity implements SurfaceH
 
     private void applyInsetsToControls(
             WindowInsetsCompat windowInsets,
+            View statusBarSpacer,
             View topControls,
             View noticeView,
             int topPadLeft,
@@ -215,21 +210,28 @@ public final class CaptureActivity extends AppCompatActivity implements SurfaceH
             int topPadRight,
             int topPadBottom,
             int bottomMargin,
-            int fallbackStatusBarHeight
+            int initialTopInset
     ) {
         Insets insets = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
         );
-        int topInset = Math.max(insets.top, fallbackStatusBarHeight);
+        Insets ignoringVisibility = windowInsets.getInsetsIgnoringVisibility(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+        );
+        int topInset = Math.max(
+                Math.max(insets.top, ignoringVisibility.top),
+                Math.max(getWindowMetricsTopInset(), initialTopInset)
+        );
+        updateTopSpacerHeight(statusBarSpacer, topInset);
+
         if (topControls != null) {
             int targetLeft = topPadLeft + insets.left;
-            int targetTop = topPad + topInset;
             int targetRight = topPadRight + insets.right;
             if (topControls.getPaddingLeft() != targetLeft
-                    || topControls.getPaddingTop() != targetTop
+                    || topControls.getPaddingTop() != topPad
                     || topControls.getPaddingRight() != targetRight
                     || topControls.getPaddingBottom() != topPadBottom) {
-                topControls.setPadding(targetLeft, targetTop, targetRight, topPadBottom);
+                topControls.setPadding(targetLeft, topPad, targetRight, topPadBottom);
             }
         }
         if (noticeView != null && noticeView.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
@@ -243,12 +245,37 @@ public final class CaptureActivity extends AppCompatActivity implements SurfaceH
         }
     }
 
+    private void updateTopSpacerHeight(View statusBarSpacer, int heightPx) {
+        if (statusBarSpacer != null && statusBarSpacer.getLayoutParams() != null) {
+            android.view.ViewGroup.LayoutParams lp = statusBarSpacer.getLayoutParams();
+            if (lp.height != heightPx) {
+                lp.height = heightPx;
+                statusBarSpacer.setLayoutParams(lp);
+            }
+        }
+    }
+
+    private int getWindowMetricsTopInset() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                android.view.WindowInsets wi = getWindowManager().getCurrentWindowMetrics().getWindowInsets();
+                android.graphics.Insets sys = wi.getInsetsIgnoringVisibility(
+                        android.view.WindowInsets.Type.statusBars()
+                                | android.view.WindowInsets.Type.displayCutout()
+                );
+                return sys.top;
+            } catch (Exception ignored) {
+            }
+        }
+        return 0;
+    }
+
     private int getStatusBarHeightFallback() {
         int resourceId = getResources().getIdentifier("status_bar_height", "dimen", "android");
         if (resourceId > 0) {
             return getResources().getDimensionPixelSize(resourceId);
         }
-        return 0;
+        return Math.round(32 * getResources().getDisplayMetrics().density);
     }
 
     private void toggleFlashlight() {
