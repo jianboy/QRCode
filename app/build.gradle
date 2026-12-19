@@ -18,8 +18,8 @@ android {
         applicationId "me.yoqi.qrcode"
         minSdk 21
         targetSdk 36
-        versionCode 10022
-        versionName "1.29.7"
+        versionCode 10023
+        versionName "1.29.8"
     }
 
     signingConfigs {
